@@ -1,0 +1,64 @@
+import mongoose, { Document, Schema } from 'mongoose';
+
+export interface ICompany extends Document {
+  name: string;
+  description: string;
+  website?: string;
+  logo?: string;
+  industry: string;
+  size?: string;
+  location: string;
+  admin: mongoose.Types.ObjectId;
+  hrMembers: mongoose.Types.ObjectId[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CompanySchema = new Schema<ICompany>(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    description: {
+      type: String,
+      required: true,
+    },
+    website: {
+      type: String,
+      trim: true,
+    },
+    logo: {
+      type: String,
+    },
+    industry: {
+      type: String,
+      required: true,
+    },
+    size: {
+      type: String,
+      enum: ['1-10', '11-50', '51-200', '201-500', '501-1000', '1000+'],
+    },
+    location: {
+      type: String,
+      required: true,
+    },
+    admin: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    hrMembers: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+  },
+  {
+    timestamps: true,
+  }
+);
+
+export default mongoose.model<ICompany>('Company', CompanySchema);
