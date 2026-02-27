@@ -16,8 +16,9 @@ import { useAuth } from '../../context/AuthContext';
 export default function LoginScreen({ navigation }: any) {
   const [email, setEmail] = useState('amanjat261@gmail.com');
   const [password, setPassword] = useState('123456');
-  const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+
+  // Get login function and loading state from Redux-powered context
+  const { login, loading } = useAuth();
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -25,15 +26,13 @@ export default function LoginScreen({ navigation }: any) {
       return;
     }
 
-    setLoading(true);
     try {
+      console.log('🔐 Login attempt...');
       await login(email, password);
       // Navigation will be handled automatically by the navigation stack
     } catch (error: any) {
-      console.log('error', error);
-      Alert.alert('Login Failed', error.message);
-    } finally {
-      setLoading(false);
+      console.log('❌ Login error:', error);
+      Alert.alert('Login Failed', error.message || 'Something went wrong');
     }
   };
 
@@ -77,11 +76,11 @@ export default function LoginScreen({ navigation }: any) {
               onPress={handleLogin}
               // disabled={loading}
             >
-              {/* {loading ? (
+              {loading ? (
                 <ActivityIndicator color='#fff' />
-              ) : ( */}
-              <Text style={styles.loginButtonText}>Login</Text>
-              {/* )} */}
+              ) : (
+                <Text style={styles.loginButtonText}>Login</Text>
+              )}
             </TouchableOpacity>
 
             <View style={styles.registerContainer}>

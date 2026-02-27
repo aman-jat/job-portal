@@ -11,11 +11,22 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAuth } from '../../context/AuthContext';
-import { userService, resumeService } from '../../services/api';
+import {
+  useUploadProfilePictureMutation,
+  useUploadResumeMutation,
+  useParseResumeMutation,
+  useApplyParsedDataMutation,
+} from '../../store';
 
 export default function ProfileScreen({ navigation }: any) {
   const { user, logout, updateUser } = useAuth();
   const [uploading, setUploading] = useState(false);
+
+  // RTK Query mutation hooks
+  const [uploadProfilePic] = useUploadProfilePictureMutation();
+  const [uploadResume] = useUploadResumeMutation();
+  const [parseResume] = useParseResumeMutation();
+  const [applyParsedData] = useApplyParsedDataMutation();
 
   const handleLogout = async () => {
     console.log('Logout button pressed');
@@ -39,32 +50,52 @@ export default function ProfileScreen({ navigation }: any) {
   };
 
   const handlePickImage = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    console.log('handlePickImage called');
+    try {
+      const { status } =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      console.log('Permission status:', status);
 
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please grant camera roll permissions');
-      return;
-    }
+      if (status !== 'granted') {
+        Alert.alert(
+          'Permission needed',
+          'Please grant camera roll permissions'
+        );
+        return;
+      }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
+      console.log('Launching image library...');
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
 
-    if (!result.canceled && result.assets[0]) {
-      await uploadProfilePicture(result.assets[0].uri);
+      console.log('Image picker result:', result);
+
+      if (!result.canceled && result.assets[0]) {
+        console.log('Image selected, uploading...', result.assets[0].uri);
+        await uploadProfilePicture(result.assets[0].uri);
+      } else {
+        console.log('Image selection cancelled');
+      }
+    } catch (error) {
+      console.error('Error in handlePickImage:', error);
+      Alert.alert('Error', 'Failed to pick image');
     }
   };
 
   const uploadProfilePicture = async (uri: string) => {
     setUploading(true);
     try {
+      console.log('Starting upload for URI:', uri);
       const formData = new FormData();
       const filename = uri.split('/').pop() || 'profile.jpg';
       const match = /\.(\w+)$/.exec(filename);
       const type = match ? `image/${match[1]}` : 'image/jpeg';
+
+      console.log('File details:', { filename, type });
 
       formData.append('profilePicture', {
         uri,
@@ -72,11 +103,17 @@ export default function ProfileScreen({ navigation }: any) {
         type,
       } as any);
 
-      const response = await userService.uploadProfilePicture(formData);
-      updateUser({ profilePicture: response.data.profilePicture });
+      console.log('Sending request to server...');
+      const response = await uploadProfilePic(formData).unwrap();
+      console.log('Upload response:', response);
+
+      updateUser({ profilePicture: (response as any).profilePicture });
       Alert.alert('Success', 'Profile picture updated!');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to upload profile picture');
+    } catch (error: any) {
+      console.error('Upload error:', error);
+      const errorMessage =
+        error.data?.message || 'Failed to upload profile picture';
+      Alert.alert('Error', errorMessage);
     } finally {
       setUploading(false);
     }
@@ -90,14 +127,14 @@ export default function ProfileScreen({ navigation }: any) {
       });
 
       if (result.assets && result.assets[0]) {
-        await uploadResume(result.assets[0].uri);
+        await handleUploadResume(result.assets[0].uri);
       }
     } catch (error) {
       console.error('Error picking document:', error);
     }
   };
 
-  const uploadResume = async (uri: string) => {
+  const handleUploadResume = async (uri: string) => {
     setUploading(true);
     try {
       const formData = new FormData();
@@ -109,7 +146,7 @@ export default function ProfileScreen({ navigation }: any) {
         type: 'application/pdf',
       } as any);
 
-      await userService.uploadResume(formData);
+      await uploadResume(formData).unwrap();
       Alert.alert('Success', 'Resume uploaded! Would you like to parse it?', [
         { text: 'Later', style: 'cancel' },
         { text: 'Parse Now', onPress: handleParseResume },
@@ -124,8 +161,8 @@ export default function ProfileScreen({ navigation }: any) {
   const handleParseResume = async () => {
     setUploading(true);
     try {
-      const response = await resumeService.parseResume();
-      const parsedData = response.data.data;
+      const response = await parseResume().unwrap();
+      const parsedData = (response as any).data || response;
 
       Alert.alert(
         'Resume Parsed',
@@ -138,7 +175,7 @@ export default function ProfileScreen({ navigation }: any) {
           { text: 'Cancel', style: 'cancel' },
           {
             text: 'Update Profile',
-            onPress: () => applyParsedData(parsedData),
+            onPress: () => handleApplyParsedData(parsedData),
           },
         ]
       );
@@ -149,9 +186,9 @@ export default function ProfileScreen({ navigation }: any) {
     }
   };
 
-  const applyParsedData = async (data: any) => {
+  const handleApplyParsedData = async (data: any) => {
     try {
-      await resumeService.applyParsedData(data);
+      await applyParsedData(data).unwrap();
       Alert.alert('Success', 'Profile updated with resume data!');
     } catch (error) {
       Alert.alert('Error', 'Failed to update profile');
@@ -171,7 +208,11 @@ export default function ProfileScreen({ navigation }: any) {
             style={styles.changePhotoButton}
             onPress={handlePickImage}
             disabled={uploading}>
-            <Text style={styles.changePhotoText}>Change Photo</Text>
+            {uploading ? (
+              <ActivityIndicator size='small' color='#007AFF' />
+            ) : (
+              <Text style={styles.changePhotoText}>Change Photo</Text>
+            )}
           </TouchableOpacity>
         </View>
 

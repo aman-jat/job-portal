@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -9,64 +9,34 @@ import {
   TextInput,
   RefreshControl,
 } from 'react-native';
-import { jobService } from '../../services/api';
-
-interface Job {
-  _id: string;
-  title: string;
-  company: {
-    name: string;
-    location: string;
-  };
-  salaryRange: {
-    min: number;
-    max: number;
-    currency: string;
-  };
-  jobType: string;
-  experienceLevel: string;
-  skills: string[];
-}
+import { useGetJobsQuery, Job } from '../../store';
 
 export default function JobListScreen({ navigation }: any) {
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchTerm, setSearchTerm] = useState(''); // Actual term used for API call
+  const [skipLoading, setSkipLoading] = useState(false); // Allow user to skip loading
 
-  useEffect(() => {
-    fetchJobs();
-  }, []);
+  // RTK Query hook - handles loading, caching, and refetching automatically!
+  const { data, isLoading, isFetching, refetch, error } = useGetJobsQuery({
+    search: searchTerm,
+  });
 
-  const fetchJobs = async () => {
-    try {
-      const response = await jobService.getJobs({ search: searchQuery });
-      setJobs(response.data.jobs);
-    } catch (error) {
-      console.error('Error fetching jobs:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+  // Get jobs from response (type is inferred from RTK Query)
+  const jobs = data?.jobs || [];
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    fetchJobs();
-  };
-
+  // Handle search button press
   const handleSearch = () => {
-    setLoading(true);
-    fetchJobs();
+    setSearchTerm(searchQuery); // This triggers a new API call
   };
 
+  // Render job card
   const renderJobCard = ({ item }: { item: Job }) => (
     <TouchableOpacity
       style={styles.jobCard}
       onPress={() => navigation.navigate('JobDetail', { jobId: item._id })}>
       <Text style={styles.jobTitle}>{item.title}</Text>
-      <Text style={styles.companyName}>{item.company.name}</Text>
-      <Text style={styles.location}>{item.company.location}</Text>
+      <Text style={styles.companyName}>{item.company?.name}</Text>
+      <Text style={styles.location}>{item.company?.location}</Text>
 
       <View style={styles.detailsRow}>
         <View style={styles.badge}>
@@ -77,28 +47,49 @@ export default function JobListScreen({ navigation }: any) {
         </View>
       </View>
 
-      <Text style={styles.salary}>
-        {item.salaryRange.currency} {item.salaryRange.min.toLocaleString()} -{' '}
-        {item.salaryRange.max.toLocaleString()}
-      </Text>
+      {item.salaryRange && (
+        <Text style={styles.salary}>
+          {item.salaryRange.currency} {item.salaryRange.min?.toLocaleString()} -{' '}
+          {item.salaryRange.max?.toLocaleString()}
+        </Text>
+      )}
 
       <View style={styles.skillsContainer}>
-        {item.skills.slice(0, 3).map((skill, index) => (
+        {item.skills?.slice(0, 3).map((skill, index) => (
           <View key={index} style={styles.skillBadge}>
             <Text style={styles.skillText}>{skill}</Text>
           </View>
         ))}
-        {item.skills.length > 3 && (
+        {item.skills?.length > 3 && (
           <Text style={styles.moreSkills}>+{item.skills.length - 3} more</Text>
         )}
       </View>
     </TouchableOpacity>
   );
 
-  if (loading && !refreshing) {
+  // Show loading spinner on initial load (unless user skipped)
+  if (isLoading && !skipLoading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size='large' color='#007AFF' />
+        <Text style={styles.loadingText}>Loading jobs...</Text>
+        <TouchableOpacity
+          style={styles.cancelButton}
+          onPress={() => setSkipLoading(true)}>
+          <Text style={styles.cancelButtonText}>Cancel</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // Show error state
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Failed to load jobs</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={refetch}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -127,7 +118,7 @@ export default function JobListScreen({ navigation }: any) {
         keyExtractor={item => item._id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={isFetching} onRefresh={refetch} />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
@@ -262,5 +253,38 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 16,
     color: '#999',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#ff3b30',
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#666',
+  },
+  cancelButton: {
+    marginTop: 24,
+    paddingHorizontal: 32,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#007AFF',
+  },
+  cancelButtonText: {
+    color: '#007AFF',
+    fontWeight: '600',
+    fontSize: 16,
   },
 });

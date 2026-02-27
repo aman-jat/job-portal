@@ -1,34 +1,38 @@
-import React, {
-  createContext,
-  useState,
-  useContext,
-  useEffect,
-  ReactNode,
-} from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api, setAuthToken } from '../services/api';
+/**
+ * Auth Context - Now powered by Redux!
+ *
+ * This context provides a simple API for components.
+ * Under the hood, it uses RTK Query and Redux for state management.
+ *
+ * Benefits:
+ * - Automatic token persistence (redux-persist handles AsyncStorage)
+ * - Easy to debug (Redux DevTools)
+ * - Loading/error states handled by RTK Query hooks
+ */
+import React, { createContext, useContext, ReactNode } from 'react';
+import {
+  useAppDispatch,
+  useAppSelector,
+  selectCurrentUser,
+  selectToken,
+  selectIsAuthenticated,
+  logout as logoutAction,
+  updateUser as updateUserAction,
+  useLoginMutation,
+  useRegisterMutation,
+  UserRole,
+  User,
+} from '../store';
 
-export enum UserRole {
-  SUPERADMIN = 'superadmin',
-  ADMIN = 'admin',
-  HR = 'hr',
-  JOBSEEKER = 'jobseeker',
-}
-
-interface User {
-  id: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  phone?: string;
-  profilePicture?: string;
-  company?: any;
-}
-
+// What the context provides
 interface AuthContextType {
+  // State
   user: User | null;
   token: string | null;
   loading: boolean;
+  isAuthenticated: boolean;
+
+  // Actions
   login: (email: string, password: string) => Promise<void>;
   register: (
     email: string,
@@ -37,7 +41,7 @@ interface AuthContextType {
     role: UserRole,
     phone?: string
   ) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: () => void;
   updateUser: (userData: Partial<User>) => void;
 }
 
@@ -46,77 +50,30 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useAppDispatch();
 
-  useEffect(() => {
-    loadStoredAuth();
-  }, []);
+  // Get state from Redux
+  const user = useAppSelector(selectCurrentUser);
+  const token = useAppSelector(selectToken);
+  const isAuthenticated = useAppSelector(selectIsAuthenticated);
 
-  const loadStoredAuth = async () => {
-    try {
-      const storedToken = await AsyncStorage.getItem('token');
-      const storedUser = await AsyncStorage.getItem('user');
+  // RTK Query mutations - they handle loading/error automatically!
+  const [loginMutation, { isLoading: loginLoading }] = useLoginMutation();
+  const [registerMutation, { isLoading: registerLoading }] =
+    useRegisterMutation();
 
-      if (storedToken && storedUser) {
-        try {
-          const parsedUser = JSON.parse(storedUser);
+  // Combined loading state
+  const loading = loginLoading || registerLoading;
 
-          // Validate that parsedUser is an object and has required fields
-          if (
-            parsedUser &&
-            typeof parsedUser === 'object' &&
-            parsedUser.id &&
-            parsedUser.email
-          ) {
-            setToken(storedToken);
-            setUser(parsedUser);
-            setAuthToken(storedToken);
-            console.log('Auth loaded successfully');
-          } else {
-            console.warn('Invalid user data in storage, clearing...');
-            await AsyncStorage.removeItem('token');
-            await AsyncStorage.removeItem('user');
-          }
-        } catch (parseError) {
-          console.error('Error parsing stored user data:', parseError);
-          // Clear corrupted data
-          await AsyncStorage.removeItem('token');
-          await AsyncStorage.removeItem('user');
-        }
-      }
-    } catch (error) {
-      console.error('Error loading auth:', error);
-      // Try to clear potentially corrupted data
-      try {
-        await AsyncStorage.removeItem('token');
-        await AsyncStorage.removeItem('user');
-      } catch (clearError) {
-        console.error('Error clearing storage:', clearError);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Login function - just call the mutation
   const login = async (email: string, password: string) => {
-    try {
-      const response = await api.post('/auth/login', { email, password });
-      const { token: newToken, user: userData } = response.data;
-
-      await AsyncStorage.setItem('token', newToken);
-      await AsyncStorage.setItem('user', JSON.stringify(userData));
-
-      setToken(newToken);
-      setUser(userData);
-      setAuthToken(newToken);
-    } catch (error: any) {
-      console.log('errorx', error);
-      throw new Error(error.response?.data?.message || 'Login failed');
-    }
+    console.log('🔐 Attempting login...');
+    const result = await loginMutation({ email, password }).unwrap();
+    // Note: setCredentials is called automatically in authApi.ts onQueryStarted
+    console.log('✅ Login complete');
   };
 
+  // Register function
   const register = async (
     email: string,
     password: string,
@@ -124,55 +81,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     role: UserRole,
     phone?: string
   ) => {
-    try {
-      const response = await api.post('/auth/register', {
-        email,
-        password,
-        name,
-        role,
-        phone,
-      });
-      const { token: newToken, user: userData } = response.data;
-
-      await AsyncStorage.setItem('token', newToken);
-      await AsyncStorage.setItem('user', JSON.stringify(userData));
-
-      setToken(newToken);
-      setUser(userData);
-      setAuthToken(newToken);
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || 'Registration failed');
-    }
+    console.log('📝 Attempting registration...');
+    await registerMutation({ email, password, name, role, phone }).unwrap();
+    console.log('✅ Registration complete');
   };
 
-  const logout = async () => {
-    console.log('Logout initiated...');
-    try {
-      // Clear state first to ensure UI updates immediately
-      setToken(null);
-      setUser(null);
-      setAuthToken(null);
-      console.log('State cleared');
-
-      // Then clean up storage
-      await AsyncStorage.removeItem('token');
-      await AsyncStorage.removeItem('user');
-      console.log('Storage cleared successfully');
-    } catch (error) {
-      console.error('Error logging out:', error);
-      // Even if storage cleanup fails, ensure state is cleared
-      setToken(null);
-      setUser(null);
-      setAuthToken(null);
-    }
+  // Logout function
+  const logout = () => {
+    console.log('👋 Logging out...');
+    dispatch(logoutAction());
+    // Note: redux-persist will automatically clear the persisted state
   };
 
+  // Update user data
   const updateUser = (userData: Partial<User>) => {
-    if (user) {
-      const updatedUser = { ...user, ...userData };
-      setUser(updatedUser);
-      AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-    }
+    dispatch(updateUserAction(userData));
   };
 
   return (
@@ -181,6 +104,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
         user,
         token,
         loading,
+        isAuthenticated,
         login,
         register,
         logout,
@@ -191,6 +115,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   );
 };
 
+// Hook to use auth context
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
@@ -198,3 +123,6 @@ export const useAuth = () => {
   }
   return context;
 };
+
+// Re-export UserRole for convenience
+export { UserRole };

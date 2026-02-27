@@ -1,60 +1,42 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   View,
   Text,
   FlatList,
-  TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
   Alert,
+  TouchableOpacity,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import { applicationService } from '../../services/api';
+import {
+  useGetJobApplicationsQuery,
+  useUpdateApplicationStatusMutation,
+} from '../../store';
 
 export default function ApplicationsScreen({ route, navigation }: any) {
   const { jobId } = route?.params || {};
-  const [applications, setApplications] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    if (jobId) {
-      fetchApplications();
-    }
-  }, [jobId]);
+  // RTK Query hooks
+  const {
+    data: applications = [],
+    isLoading,
+    isFetching,
+    refetch,
+    error,
+  } = useGetJobApplicationsQuery(jobId, {
+    skip: !jobId, // Don't fetch if no jobId
+  });
 
-  const fetchApplications = async () => {
-    try {
-      const response = await applicationService.getJobApplications(jobId);
-      setApplications(response.data.applications);
-    } catch (error) {
-      console.error('Error fetching applications:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    fetchApplications();
-  };
+  const [updateStatus] = useUpdateApplicationStatusMutation();
 
   const handleStatusChange = async (
     applicationId: string,
     newStatus: string
   ) => {
     try {
-      await applicationService.updateApplicationStatus(
-        applicationId,
-        newStatus
-      );
-      setApplications(
-        applications.map(app =>
-          app._id === applicationId ? { ...app, status: newStatus } : app
-        )
-      );
+      await updateStatus({ id: applicationId, status: newStatus }).unwrap();
       Alert.alert('Success', 'Application status updated');
     } catch (error) {
       Alert.alert('Error', 'Failed to update status');
@@ -80,9 +62,9 @@ export default function ApplicationsScreen({ route, navigation }: any) {
     <View style={styles.applicationCard}>
       <View style={styles.cardHeader}>
         <View>
-          <Text style={styles.applicantName}>{item.applicant.name}</Text>
-          <Text style={styles.applicantEmail}>{item.applicant.email}</Text>
-          {item.applicant.phone && (
+          <Text style={styles.applicantName}>{item.applicant?.name}</Text>
+          <Text style={styles.applicantEmail}>{item.applicant?.email}</Text>
+          {item.applicant?.phone && (
             <Text style={styles.applicantPhone}>{item.applicant.phone}</Text>
           )}
         </View>
@@ -129,10 +111,21 @@ export default function ApplicationsScreen({ route, navigation }: any) {
     );
   }
 
-  if (loading) {
+  if (isLoading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size='large' color='#007AFF' />
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Failed to load applications</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={refetch}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -150,7 +143,7 @@ export default function ApplicationsScreen({ route, navigation }: any) {
         keyExtractor={item => item._id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={isFetching} onRefresh={refetch} />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
@@ -266,5 +259,20 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 16,
     color: '#999',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#ff3b30',
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

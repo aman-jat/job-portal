@@ -67,15 +67,21 @@ export const uploadProfilePicture = async (
   res: Response
 ): Promise<void> => {
   try {
+    console.log('uploadProfilePicture endpoint hit');
+    console.log('User ID:', req.user?.userId);
+    console.log('File received:', req.file);
+
     const userId = req.user?.userId;
 
     if (!req.file) {
+      console.log('No file uploaded');
       res.status(400).json({ message: 'No file uploaded' });
       return;
     }
 
     const user = await User.findById(userId);
     if (!user) {
+      console.log('User not found:', userId);
       res.status(404).json({ message: 'User not found' });
       return;
     }
@@ -85,6 +91,7 @@ export const uploadProfilePicture = async (
       const oldPath = path.join(process.cwd(), user.profilePicture);
       if (fs.existsSync(oldPath)) {
         fs.unlinkSync(oldPath);
+        console.log('Deleted old profile picture:', oldPath);
       }
     }
 
@@ -92,13 +99,15 @@ export const uploadProfilePicture = async (
     user.profilePicture = req.file.path;
     await user.save();
 
+    console.log('Profile picture updated successfully:', user.profilePicture);
+
     res.status(200).json({
       message: 'Profile picture uploaded successfully',
       profilePicture: user.profilePicture,
     });
   } catch (error: any) {
     console.error('Upload profile picture error:', error);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
 

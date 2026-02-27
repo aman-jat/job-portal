@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -6,34 +6,23 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  TouchableOpacity,
 } from 'react-native';
-import { applicationService } from '../../services/api';
+import { useGetMyApplicationsQuery } from '../../store';
 
 export default function MyApplicationsScreen() {
-  const [applications, setApplications] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  // RTK Query hook
+  const {
+    data: applicationsData,
+    isLoading,
+    isFetching,
+    refetch,
+    error,
+  } = useGetMyApplicationsQuery();
 
-  useEffect(() => {
-    fetchApplications();
-  }, []);
-
-  const fetchApplications = async () => {
-    try {
-      const response = await applicationService.getMyApplications();
-      setApplications(response.data.applications);
-    } catch (error) {
-      console.error('Error fetching applications:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    fetchApplications();
-  };
+  // Handle different API response formats
+  const applications =
+    (applicationsData as any)?.applications || applicationsData || [];
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -53,7 +42,7 @@ export default function MyApplicationsScreen() {
   const renderApplicationCard = ({ item }: { item: any }) => (
     <View style={styles.applicationCard}>
       <View style={styles.cardHeader}>
-        <Text style={styles.jobTitle}>{item.job.title}</Text>
+        <Text style={styles.jobTitle}>{item.job?.title}</Text>
         <View
           style={[
             styles.statusBadge,
@@ -63,8 +52,8 @@ export default function MyApplicationsScreen() {
         </View>
       </View>
 
-      <Text style={styles.companyName}>{item.job.company.name}</Text>
-      <Text style={styles.location}>{item.job.location}</Text>
+      <Text style={styles.companyName}>{item.job?.company?.name}</Text>
+      <Text style={styles.location}>{item.job?.location}</Text>
 
       <View style={styles.footer}>
         <Text style={styles.appliedDate}>
@@ -74,10 +63,21 @@ export default function MyApplicationsScreen() {
     </View>
   );
 
-  if (loading) {
+  if (isLoading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size='large' color='#007AFF' />
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Failed to load applications</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={refetch}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -97,7 +97,7 @@ export default function MyApplicationsScreen() {
         keyExtractor={item => item._id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={isFetching} onRefresh={refetch} />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
@@ -209,5 +209,20 @@ const styles = StyleSheet.create({
   emptySubtext: {
     fontSize: 14,
     color: '#999',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#ff3b30',
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

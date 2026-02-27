@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -9,33 +9,18 @@ import {
   RefreshControl,
   Alert,
 } from 'react-native';
-import { jobService } from '../../services/api';
+import { useGetMyJobsQuery, useDeleteJobMutation } from '../../store';
 
 export default function MyJobsScreen({ navigation }: any) {
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-
-  useEffect(() => {
-    fetchMyJobs();
-  }, []);
-
-  const fetchMyJobs = async () => {
-    try {
-      const response = await jobService.getMyJobs();
-      setJobs(response.data.jobs);
-    } catch (error) {
-      console.error('Error fetching jobs:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    fetchMyJobs();
-  };
+  // RTK Query hooks
+  const {
+    data: jobs = [],
+    isLoading,
+    isFetching,
+    refetch,
+    error,
+  } = useGetMyJobsQuery();
+  const [deleteJob] = useDeleteJobMutation();
 
   const handleDeleteJob = (jobId: string) => {
     Alert.alert(
@@ -48,8 +33,7 @@ export default function MyJobsScreen({ navigation }: any) {
           style: 'destructive',
           onPress: async () => {
             try {
-              await jobService.deleteJob(jobId);
-              setJobs(jobs.filter(job => job._id !== jobId));
+              await deleteJob(jobId).unwrap();
               Alert.alert('Success', 'Job deleted successfully');
             } catch (error) {
               Alert.alert('Error', 'Failed to delete job');
@@ -74,13 +58,13 @@ export default function MyJobsScreen({ navigation }: any) {
               backgroundColor: item.status === 'active' ? '#4CAF50' : '#9E9E9E',
             },
           ]}>
-          <Text style={styles.statusText}>{item.status}</Text>
+          <Text style={styles.statusText}>{item.status || 'active'}</Text>
         </View>
       </View>
 
       <View style={styles.statsRow}>
         <View style={styles.stat}>
-          <Text style={styles.statValue}>{item.applicationsCount}</Text>
+          <Text style={styles.statValue}>{item.applicationsCount || 0}</Text>
           <Text style={styles.statLabel}>Applications</Text>
         </View>
         <View style={styles.stat}>
@@ -112,10 +96,21 @@ export default function MyJobsScreen({ navigation }: any) {
     </View>
   );
 
-  if (loading) {
+  if (isLoading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size='large' color='#007AFF' />
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Failed to load jobs</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={refetch}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -133,7 +128,7 @@ export default function MyJobsScreen({ navigation }: any) {
         keyExtractor={item => item._id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={isFetching} onRefresh={refetch} />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
@@ -280,5 +275,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#999',
     textAlign: 'center',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#ff3b30',
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

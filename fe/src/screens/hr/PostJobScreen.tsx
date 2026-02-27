@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import { jobService } from '../../services/api';
+import { useCreateJobMutation } from '../../store';
 
 export default function PostJobScreen({ navigation }: any) {
   const [title, setTitle] = useState('');
@@ -21,7 +21,9 @@ export default function PostJobScreen({ navigation }: any) {
   const [location, setLocation] = useState('');
   const [jobType, setJobType] = useState('full-time');
   const [experienceLevel, setExperienceLevel] = useState('mid');
-  const [loading, setLoading] = useState(false);
+
+  // RTK Query mutation hook
+  const [createJob, { isLoading }] = useCreateJobMutation();
 
   const handlePostJob = async () => {
     if (
@@ -46,9 +48,8 @@ export default function PostJobScreen({ navigation }: any) {
       return;
     }
 
-    setLoading(true);
     try {
-      await jobService.createJob({
+      await createJob({
         title,
         description,
         skills: skillsArray,
@@ -60,7 +61,7 @@ export default function PostJobScreen({ navigation }: any) {
         location,
         jobType,
         experienceLevel,
-      });
+      } as any).unwrap();
 
       Alert.alert('Success', 'Job posted successfully!', [
         {
@@ -78,12 +79,7 @@ export default function PostJobScreen({ navigation }: any) {
         },
       ]);
     } catch (error: any) {
-      Alert.alert(
-        'Error',
-        error.response?.data?.message || 'Failed to post job'
-      );
-    } finally {
-      setLoading(false);
+      Alert.alert('Error', error.data?.message || 'Failed to post job');
     }
   };
 
@@ -195,8 +191,8 @@ export default function PostJobScreen({ navigation }: any) {
         <TouchableOpacity
           style={styles.postButton}
           onPress={handlePostJob}
-          disabled={loading}>
-          {loading ? (
+          disabled={isLoading}>
+          {isLoading ? (
             <ActivityIndicator color='#fff' />
           ) : (
             <Text style={styles.postButtonText}>Post Job</Text>
